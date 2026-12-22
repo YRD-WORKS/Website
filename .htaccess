@@ -1,5 +1,7 @@
 # yrd.works auf IONOS (Launch 30.10.2026). Wird von build.py als Seite-neu/.htaccess kopiert.
 ErrorDocument 404 /404.html
+# Ordner ohne eigene Seite (Bilder/, newsletter/ ...): eigene Fehlerseite statt IONOS-Parkseite mit Werbung
+ErrorDocument 403 /404.html
 
 <IfModule mod_rewrite.c>
 RewriteEngine On

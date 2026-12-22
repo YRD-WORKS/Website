@@ -149,7 +149,7 @@ body.prev{overflow:hidden}
 @media (max-width:800px){ .vg .tp{width:140px;height:99px} }
 /* Rahmen: blaue Haarlinie um den Arbeitsbereich unter dem Kopf. Innen ein weisser Saum (--frg), damit nichts an der Linie anliegt;
    aussen weiss abgedeckt, damit gescrollter Inhalt nur innerhalb des Rahmens sichtbar ist */
-:root{--fr:calc(var(--pad) * .5); --frt:calc(4.1 * var(--srem)); --frr:14px; --frg:12px}
+:root{--fr:calc(var(--pad) * .5); --frt:calc(4.1 * var(--srem)); --frr:14px; --frg:min(12px, calc(var(--pad) * .5 - 2px))}
 @media (max-width:700px){:root{--fr:6px; --frg:8px}}
 body::after{content:"";position:fixed;left:var(--fr);right:var(--fr);top:var(--frt);bottom:calc(var(--fr) + env(safe-area-inset-bottom,0px));border-radius:var(--frr);
   box-shadow:inset 0 0 0 1px var(--ink),inset 0 0 0 var(--frg) #fff,0 0 0 100vmax #fff;pointer-events:none;z-index:22}

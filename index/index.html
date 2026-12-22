@@ -90,6 +90,9 @@
   .ixa,.vsw .seg > .on,.vsw .seg > a{padding:.45em .8em .4em}
   .vsw .vlab{display:none}
 }
+/* schmale Handys (360, 320): Zeilen enger, sonst wird die Seite breiter als der Bildschirm */
+@media (max-width:374px){ .lst li{grid-template-columns:2em 5.5em minmax(0,1fr) auto;column-gap:.6rem} }
+@media (max-width:700px){ .lst .t,.lst .a{min-width:0;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto} }
 /* Ruben 24.10.: Suchfeld im Index auch auf iPad und Rechner sichtbar, die Dopplung mit der Lupe in der Leiste (suche.js) ist gewollt; vorher ab 701 px ausgeblendet.
    Ohne Beschriftung davor, die Pille sagt selbst Search */
 .ix-row:has(#q) .lb{display:none}
@@ -132,8 +135,8 @@
 .ix-bi{margin-top:0}
 .ix-bi p + p{margin-top:0}
 @media (max-width:700px){ .ix{--hw:calc(100vw - 2 * var(--pad))} .ix-bi{row-gap:1.2em} }
-.tgs{display:flex;gap:.6em;margin:0 0 1.6rem}
-.tgs .ix-q{flex:0 1 26em;width:auto;min-width:6em}   /* Ruben 29.10.: Suche in derselben Zeile wie Fields und Topics */
+.tgs{display:flex;flex-wrap:wrap;gap:.6em;margin:0 0 1.6rem}
+.tgs .ix-q{flex:1 1 6em;width:auto;min-width:6em;max-width:26em}   /* Ruben 29.10.: Suche in derselben Zeile wie Fields und Topics */
 .tgb{font:inherit;color:var(--ink);background:var(--bg);border:0;cursor:pointer;line-height:1;padding:.42em 1em .38em;border-radius:10em;box-shadow:inset 0 0 0 1px var(--ink);white-space:nowrap;transition:background .2s ease,color .2s ease}
 .tgb::after{content:"+";display:inline-block;margin-left:.5em;width:.6em}
 .tgb[aria-expanded="true"]{background:var(--ink);color:var(--bg)}
