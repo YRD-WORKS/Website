@@ -811,6 +811,21 @@ const cam={pos:new THREE.Vector3(), yaw:0, pitch:0};
 const OUT=1.6; let closedAt=-1e9, hintT=0;
 let wheelV=0, cur=-1, moved=0, retT=0, exitHold=false;
 const keys={};
+/* 22.12.2026: weicher Kamerawechsel. Die Kamera geht von der Ausgangslage mit sanftem Anfang und Ende zum laufenden Ziel (stepLook rechnet es mit k=1),
+   statt dem Ziel exponentiell nachzulaufen (das begann sofort mit vollem Tempo) */
+let BL=null;
+function blend(dur){ retT=0; BL=reduce?null:{t:0, dur, p:cam.pos.clone(), y:cam.yaw, pi:cam.pitch, f:baseFov}; }
+function stepBlend(dt){
+  BL.t=Math.min(1,BL.t+dt/BL.dur); const t=BL.t, e=t*t*t*(t*(6*t-15)+10);
+  cam.pos.lerpVectors(BL.p,tmpV.copy(cam.pos),e); cam.yaw=BL.y+angD(BL.y,cam.yaw)*e; cam.pitch=lerp(BL.pi,cam.pitch,e); baseFov=lerp(BL.f,FOVS[nav],e);
+  if(t>=1) BL=null;
+}
+/* Feder ohne Ueberschwingen fuer die Kamera im Raum: beschleunigt weich, statt aus dem Stand loszuspringen */
+const camV=new THREE.Vector3(), offV=new THREE.Vector3(), jV=new THREE.Vector3(); let yawV=0;
+function springPos(to,w,dt){ const x=Math.exp(-w*dt); offV.copy(cam.pos).sub(to); jV.copy(camV).addScaledVector(offV,w);
+  cam.pos.copy(offV).addScaledVector(jV,dt).multiplyScalar(x).add(to); camV.addScaledVector(jV,-w*dt).multiplyScalar(x); }
+function springYaw(to,w,dt){ const d=-angD(cam.yaw,to); if(Math.abs(d)<0.0008&&Math.abs(yawV)<0.01){ cam.yaw-=d; yawV=0; return; }
+  const x=Math.exp(-w*dt), j=yawV+w*d; cam.yaw+=(d+j*dt)*x-d; yawV=(yawV-w*j*dt)*x; }
 
 /* ---------- Anflug ----------
    Grundstellung „Oben“: so nah, dass der ganze Ring mit Rand gerade ins Bild passt (wird je Fenstergroesse gerechnet).
@@ -1014,7 +1029,7 @@ function setNav(n, silent){
   if(n==='rund'){ look.s=look.sT=-yaw; look.idle=0; }
   if(n==='oben'){ look.az=look.azT=yaw; look.el=look.elT=OB.el; look.dist=look.distT=OB.dist; }
   if(n==='frei'){ walker.pos.copy(cam.pos).setY(EYE); walker.yaw=yaw; walker.pitch=cam.pitch; walker.vel.set(0,0,0); walker.goto=null; }
-  retT=1.4; moved=0; showHint(true);
+  DIVE=null; blend(1.6); moved=0; showHint(true);
 }
 document.querySelectorAll('#navmode button').forEach(b=>b.addEventListener('click',()=>{
   if(b.dataset.nav==='proj'){   /* Desktop (22.10.): Project oeffnet im Walk das Werk geradeaus, in der Overview das vorderste in der Mitte */
@@ -1027,7 +1042,7 @@ document.querySelectorAll('#navmode button').forEach(b=>b.addEventListener('clic
    und einmal je Sitzung von selbst kurz nach der Ankunft aus 2D (wer vorher dreht, scrollt oder tippt, bleibt oben). Flug wie am Handy (DIVE) */
 let autoLandT=0;
 function landIn(s){ if(mode!=='look'||nav!=='oben'||DIVE) return; clearTimeout(autoLandT); stopDrift();
-  const i=rundIdx(s); setNav('rund',true); look.s=look.sT=i*STEP; look.idle=0; retT=0; hintT=0;
+  const i=rundIdx(s); setNav('rund',true); look.s=look.sT=i*STEP; look.idle=0; retT=0; hintT=0; BL=null;
   DIVE={t:0, p0:cam.pos.clone(), y0:cam.yaw, pi0:cam.pitch, f0:baseFov}; }
 function autoLand(){
   let seen=false; try{ seen=sessionStorage.getItem('yrd3dland')==='1'; }catch(e){}
@@ -1201,7 +1216,16 @@ function layoutCloud(t){
 }
 /* Bilder des naechsten Projekts schon vorladen (und auf die Grafikkarte), damit sie beim Next Project nicht erst als helle Flaechen erscheinen */
 const preTex=new Map();
-function loadTex(src){ return new Promise(res=>loader.load(src, tx=>{ tx.colorSpace=THREE.SRGBColorSpace; tx.anisotropy=ANISO; if(renderer.initTexture) renderer.initTexture(tx); res(tx); }, undefined, ()=>res(null))); }
+/* 22.12.2026: Bilder abseits der Zeichenschleife entpacken (ImageBitmap) und je Frame hoechstens eines auf die Grafikkarte laden, sonst stockt die Fahrt.
+   ImageBitmap laesst sich beim Hochladen nicht spiegeln, deshalb dreht die Textur-Matrix. Klappt etwas nicht, laedt loadTexImg wie bisher */
+const UPQ=[]; let preI=-1;
+function loadTex(src){
+  if(!window.createImageBitmap||location.protocol==='file:') return loadTexImg(src);
+  return fetch(src).then(r=>{ if(!r.ok) throw 0; return r.blob(); }).then(b=>createImageBitmap(b)).then(bmp=>new Promise(res=>{
+    const tx=new THREE.Texture(bmp); tx.flipY=false; tx.repeat.y=-1; tx.offset.y=1; tx.colorSpace=THREE.SRGBColorSpace; tx.anisotropy=ANISO; tx.needsUpdate=true;
+    tx.addEventListener('dispose',()=>bmp.close());
+    UPQ.push(()=>{ if(renderer.initTexture) renderer.initTexture(tx); res(tx); }); })).catch(()=>loadTexImg(src)); }
+function loadTexImg(src){ return new Promise(res=>loader.load(src, tx=>{ tx.colorSpace=THREE.SRGBColorSpace; tx.anisotropy=ANISO; if(renderer.initTexture) renderer.initTexture(tx); res(tx); }, undefined, ()=>res(null))); }
 function prefetchRoom(i){
   const t=tiles[i]; if(!t) return;
   const srcs=new Set((WOLKE[t.p.slug]?layoutCloud(t):layout(t)).items.map(it=>it.src).filter(Boolean));
@@ -1305,7 +1329,7 @@ function poseRooms(dt){
       else if(k===rm.midK){ w.mesh.position.copy(rowP); w.mesh.quaternion.copy(rowQ); w.mesh.scale.set(sw,shh,1); if(w.fadeIn) o=smooth(pr/0.3); }
       else {
         // auffaechern: zuerst die Nachbarn des Bildes geradeaus, dann die Enden; Heroshot wird linkes Ende, Text blendet rechts ein
-        const v=smooth((pr-0.025*(w.rank-1))/0.2);
+        const v=smooth((pr-0.02*(w.rank-1))/0.36);
         if(w.kind==='text'){ o=v; e=sE*v; w.mesh.position.copy(rowP); w.mesh.quaternion.copy(rowQ); w.mesh.scale.set(sw,shh,1); }
         else { w.mesh.position.lerpVectors(w.from.pos,rowP,v); w.mesh.quaternion.slerpQuaternions(rm.qR,rowQ,v); w.mesh.scale.set(lerp(w.from.w,sw,v),lerp(w.from.h,shh,v),1); if(w.fadeIn) o=v; }
       }
@@ -1438,6 +1462,7 @@ zTrack('start');
 function openProject(i, instant){ zTrack(P[i]&&P[i].slug||'');
   if(room && room.pan && !instant) return;   // Fahrt ins naechste Projekt laeuft noch
   if(room && room.pan){ room.pan.old.panEnd=true; room.pan=null; }
+  DIVE=null; BL=null;   /* 22.12.2026: Klick waehrend des Landeflugs liess DIVE stehen, beim Exit sprang die Kamera dann zurueck in den Flug */
   const old=room, wasProj=(mode==='proj');
   // Next Project: wie ein Band nach rechts weiterfahren, nach dem Text des alten Raums kommt das linke Bild des naechsten Projekts herein
   const panNext=!!old && !instant && !reduce && old.te>=1 && i===(cur+1)%N && old.walls.some(w=>w.kind==='text');
@@ -1501,7 +1526,7 @@ function steerPath(rm,t){
   const S=64, cum=[0], q=new THREE.Vector3(), pv=P0.clone();
   for(let k=1;k<=S;k++){ bz(k/S,q); cum.push(cum[k-1]+q.distanceTo(pv)); pv.copy(q); }
   const L1=cum[S];
-  P.L1=L1; P.bz=bz; P.cum=cum; P.S=S; P.T=T; P.steer=true; P.hideAt=L1*0.8;
+  P.L1=L1; P.bz=bz; P.cum=cum; P.S=S; P.T=T; P.steer=true; P.hideAt=L1<14?0:L1*0.8;   /* 22.12.2026: aus dem Walk sofort, aus der Overview wie bisher kurz vor dem Heroshot */
   // zwei Abschnitte mit eigener Zeit: Anflug bis vor den Heroshot, dann der Eintritt immer gleich ruhig, egal wie weit der Anflug war;
   // die Geschwindigkeit geht am Uebergang stetig durch (Anflug endet mit der Anfangsgeschwindigkeit des Eintritts)
   P.Tb=2.1; P.mB=1.0;
@@ -1575,7 +1600,7 @@ function panPathPrev(rm,old){
 }
 function stepPan(rm,dt){
   const P=rm.pan; P.t=Math.min(1,P.t+dt/P.dur);
-  const e=P.t<0.5?4*P.t**3:1-Math.pow(-2*P.t+2,3)/2;   // weich an- und auslaufen
+  const e=smooth(P.t);   // weich an- und auslaufen
   cam.yaw=P.y0+(P.y1-P.y0)*e;
   cam.pos.copy(rm.c).addScaledVector(dirOf(-cam.yaw),lerp(P.s0,P.s1,e)).addScaledVector(P.lat,1-e); cam.pos.y=lerp(P.h0,WY,e);
   cam.pitch=lerp(P.p0,PITCH0,e); baseFov=lerp(P.fov0,FOVS.proj,e);
@@ -1639,7 +1664,7 @@ function closeProject(){
   // die anderen Projekte erscheinen erst wieder, wenn man zurueck im Ring steht; ihre Staffeln liegen draussen, wo man gerade noch ist
   tiles.forEach(t=>t.fadeT=t.i===cur?1:0); exitHold=true;
   if(room){ endRead(); if(room.pan){ room.pan.old.panEnd=true; room.pan=null; } room.mT=0; room.lk=room.f; room=null; }
-  mode='look'; retT=1.8; lastShown=''; closedAt=performance.now();
+  mode='look'; DIVE=null; blend(1.5); preI=-1; lastShown=''; closedAt=performance.now();
   // aus dem Raum tritt man in den Rundgang, vor das Projekt
   if(nav!=='rund'&&nav!=='frei'){ setNav('rund',true); if(cur>=0){ look.s=look.sT=tiles[cur].th; look.idle=0; } }
   hint.textContent=HINTS[nav];
@@ -1757,7 +1782,7 @@ $('#home').addEventListener('click',e=>{
   e.preventDefault(); showOv(null);
   if(mode==='fly'){ finishFly(); return; }
   if(mode==='proj') closeProject();
-  setNav('oben'); retT=1.6;
+  setNav('oben');
 });
 
 /* ---------- Eingabe ---------- */
@@ -2025,7 +2050,7 @@ function stepLook(dt){
   const L=(keys.ArrowLeft||keys.KeyA||keys.KeyQ?1:0), Rk=(keys.ArrowRight||keys.KeyD||keys.KeyE?1:0);
   const fast=(keys.ShiftLeft||keys.ShiftRight)?2:1;
   const rate = retT>0 ? 2.4 : (nav==='frei'?24:6);
-  const k=1-Math.exp(-dt*rate);
+  const k=BL?1:1-Math.exp(-dt*rate);
   if(nav==='mitte'){
     look.yawT+=(L-Rk)*dt*1.1*fast;
     look.yaw+=angD(look.yaw,look.yawT)*(1-Math.exp(-dt*6)); look.pitch=lerp(look.pitch,look.pitchT,1-Math.exp(-dt*6));
@@ -2074,11 +2099,13 @@ function stepLook(dt){
     cam.pos.lerp(walker.pos,k); cam.yaw+=angD(cam.yaw,walker.yaw)*k; cam.pitch=lerp(cam.pitch,walker.pitch,k);
   }
   if(retT>0) retT-=dt;
+  if(nav==='rund'&&!DIVE&&!BL&&!curOv&&look.idle>(window.YRD_LITE?1.2:0.35)){ const i=rundIdx(look.sT); if(i!==preI){ preI=i; prefetchRoom(i); } }   /* 22.12.2026: Raum des Projekts vor einem schon im Walk vorladen */
   updateYear();
 }
 const tgtR=new THREE.Vector3(), dirR=new THREE.Vector3(), rgtR=new THREE.Vector3();
 function stepRoom(dt){
   const rm=room;
+  if(rm.pan||rm.te<1){ camV.set(0,0,0); yawV=0; }
   if(rm.pan){ stepPan(rm,dt); return; }
   if(rm.te<1){
     if(rm.path.steer){ stepSteer(rm,dt); return; }
@@ -2117,8 +2144,7 @@ function stepRoom(dt){
   // nah an der Wand steht man auf ihrer Mitte, sonst auf Augenhoehe
   const nearK=smooth(sp/Math.max(0.5,fitS(w)));
   tgtR.y=lerp(WY,w.y??WY,nearW)+rm.py;   // nah an einem Bild der Wolke auf dessen Hoehe
-  const k=1-Math.exp(-dt*(retT>0?2.2:4));
-  cam.pos.lerp(tgtR,k); { const d=angD(cam.yaw,rm.yawT); cam.yaw+= Math.abs(d)<0.0008 ? d : d*(1-Math.exp(-dt*5)); } cam.pitch=lerp(cam.pitch,rm.pitchT,1-Math.exp(-dt*5));
+  springPos(tgtR,8,dt); springYaw(rm.yawT,ptr?12:8,dt); cam.pitch=lerp(cam.pitch,rm.pitchT,1-Math.exp(-dt*5));
   // vor der Textflaeche angekommen: Kamera steht still, die Flaeche ist jetzt die Seite und scrollt
   /* Testrunde 24.10., David Bausch: beim Wechsel ins Lesen sprang der Text um 1 bis 2 px. Die letzten Pixel zuegig anfahren
      und erst einrasten, wenn der Rest unter einem Viertelpixel liegt */
@@ -2129,7 +2155,7 @@ function stepRoom(dt){
     readOk = cam.pos.distanceTo(tgtR)<0.25*pxM && Math.abs(angD(cam.yaw,rm.yawT))<0.25*pxM/Math.max(1,readS()) && Math.abs(rm.s-rm.sT)<0.25*pxM && Math.abs(cam.pitch-rm.pitchT)<0.25*pxM/Math.max(1,readS()); }
   if(readOk){
     rm.reading=true; document.body.classList.add('reading'); const tw=textWallOf(rm); if(tw){ tw.el.classList.add('read'); tw.el.style.transform='none'; document.body.appendChild(tw.el); } }
-  if(rm.reading){ cam.pos.copy(tgtR); cam.yaw=rm.yawT; cam.pitch=0; rm.s=rm.sT; }
+  if(rm.reading){ camV.set(0,0,0); yawV=0; cam.pos.copy(tgtR); cam.yaw=rm.yawT; cam.pitch=0; rm.s=rm.sT; }
   if(retT>0) retT-=dt;
   updCount();
 }
@@ -2140,10 +2166,11 @@ function loop(now){
   const dt=Math.min(0.05,(now-last)/1000); last=now;
   if(mode==='fly' && now>fly.start){ fly.t=Math.min(1,fly.t+dt/fly.dur); poseFly(); if(fly.t>=1) finishFly(); }
   else if(mode==='back' && back) stepBack(dt);
-  else if(mode==='look') stepLook(dt);
+  else if(mode==='look'){ stepLook(dt); if(BL) stepBlend(dt); }
   else if(mode==='proj' && room) stepRoom(dt);
+  if(UPQ.length) UPQ.shift()();
   const kk=1-Math.exp(-dt*4);
-  if((mode==='look'||mode==='proj') && !(mode==='proj'&&room&&room.te<1) && !DIVE) baseFov=lerp(baseFov,mode==='proj'?FOVS.proj:FOVS[nav],kk);
+  if((mode==='look'||mode==='proj') && !(mode==='proj'&&room&&room.te<1) && !DIVE && !BL) baseFov=lerp(baseFov,mode==='proj'?FOVS.proj:FOVS[nav],kk);
   applyView();
   camera.position.copy(cam.pos); camera.rotation.set(cam.pitch,cam.yaw,0);
   if(mode==='look' && !ptr && lastMove.x>=0 && !curOv) setHover(pick(lastMove.x,lastMove.y));
@@ -2160,7 +2187,7 @@ function loop(now){
   const fk=1-Math.exp(-dt*4);
   // erst die Raeume: wird ein Raum in diesem Frame abgebaut, stehen Heroshot und Staffel im Ring im selben Frame wieder da (sonst flackert der Heroshot einen Frame lang)
   poseRooms(dt);
-  tiles.forEach(t=>{ t.sv=lerp(t.sv??1,t.svT??1,1-Math.exp(-dt*6)); t.fade=lerp(t.fade,t.fadeT,fk); if(Math.abs(t.fade-t.fadeT)<0.002) t.fade=t.fadeT; t.hov=lerp(t.hov,t.hovT,1-Math.exp(-dt*10)); updDoor(t,dt); t.capK=roomOf(t.i)?0:Math.min(1,(t.capK??1)+dt/0.4); poseTile(t,now); poseStack(t); });
+  tiles.forEach(t=>{ t.sv=lerp(t.sv??1,t.svT??1,1-Math.exp(-dt*6)); t.fade=lerp(t.fade,t.fadeT,room&&room.te<1&&room.path&&room.path.steer?1-Math.exp(-dt*9):fk); if(Math.abs(t.fade-t.fadeT)<0.002) t.fade=t.fadeT; t.hov=lerp(t.hov,t.hovT,1-Math.exp(-dt*10)); updDoor(t,dt); t.capK=roomOf(t.i)?0:Math.min(1,(t.capK??1)+dt/0.4); poseTile(t,now); poseStack(t); });
   /* Testrunde 28.10., Ruben: aus einem Projekt ueber YRD.Works (auch aus News) in die Overview kam die Kamera nie in den Ring zurueck, die anderen Projekte blieben ausgeblendet; in der Overview sofort wieder einblenden */
   if(exitHold && mode!=='proj' && (nav==='oben' || Math.hypot(cam.pos.x,cam.pos.z)<R-1)){ exitHold=false; tiles.forEach(t=>t.fadeT=1); }
   stackK=rooms.some(r=>!r.keepOthers)?((room&&room.path&&room.path.steer)?Math.max(0,stackK-dt/0.4):0):Math.min(1,stackK+dt/0.6);   // beim Zusteuern blenden die fremden Staffeln weich aus
