@@ -43,9 +43,11 @@
   var BASE=110, PER_CHAR=50, GAP=450, MAXWAIT=6000;
   var box=document.getElementById('intro'), w=document.getElementById('intro-w'), root=document.documentElement;
   /* Direktlink auf ein Projekt (#soups usw.): kein Intro */
-  if(location.hash && location.hash.length>1){ box.parentNode.removeChild(box); return; }
+  /* Ruben 22.12.: Hello nur beim Einstieg, nie beim Wechsel zwischen den Ansichten. Merkzeichen gilt fuer 2D und 3D; wer von einer Seite der Website kommt, hat es hinter sich */
+  var gesehen=false; try{ gesehen=!!sessionStorage.getItem('introSeen'); sessionStorage.setItem('introSeen','1'); }catch(e){}
+  if(document.referrer && document.referrer.indexOf(location.origin+'/')===0) gesehen=true;
+  if(gesehen || (location.hash && location.hash.length>1)){ box.parentNode.removeChild(box); return; }
   /* Intro nur einmal pro Besuch (Tab), online und per Doppelklick (Launch 30.10.2026, vorher nur file://) */
-  try{ if(sessionStorage.getItem('introSeen')){ box.parentNode.removeChild(box); return; } sessionStorage.setItem('introSeen','1'); }catch(e){}
   root.classList.add('intro-on');
   /* Handy (Ruben 22.10.): keine Wahl 2D / 3D, man landet in 2D; das Raster steht hinter dem Intro erst in drei Spalten und geht dann in die eine Spalte ueber */
   var MOB=!!(window.matchMedia&&matchMedia('(max-width:700px)').matches), RED=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);

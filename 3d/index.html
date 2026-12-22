@@ -259,7 +259,9 @@ html.gate-on #intro{display:none}
 }
 /* Testrunde 24.10., Ruben: solange 3D laedt, dreht der Wuerfel mit Prozentanzeige (window.YRD_PROG aus dem Lader in build_3d.py); beim Wechsel aus 2D bleibt die Leiste (View 2D / 3D und Rahmen) stehen, damit nichts haengend wirkt.
    Aus 2D bleibt der Wuerfel, bis das Intro weicht (Bilder werden noch aufbereitet); beim direkten Aufruf geht er, sobald das Modul laeuft und die Intro-Woerter beginnen. Handy aus 2D: sofort, sonst nach 0,25 s (aus dem Cache kein Aufblitzen). */
-(function(){ var b=document.getElementById('intro'); if(!b) return; var fg=/^#r\d/.test(location.hash), mob=innerWidth<=700;
+(function(){ var b=document.getElementById('intro'); if(!b) return; var seen=false; try{ seen=!!sessionStorage.getItem('introSeen'); sessionStorage.setItem('introSeen','1'); }catch(e){}
+  if(document.referrer && document.referrer.indexOf(location.origin+'/')===0) seen=true; window.YRD_SEEN=seen;   /* Ruben 22.12.: Hello nur beim Einstieg, danach beginnt 3D wie aus 2D */
+  var fg=/^#r\d/.test(location.hash)||(seen&&location.hash.length<2), mob=innerWidth<=700;
   if(fg) b.classList.add('quiet');   /* sofort unter Kopf und Leiste (sonst liegt die Intro-Flaeche bis zum Start des Moduls darueber) */
   if(fg) document.addEventListener('DOMContentLoaded',function(){ ['vswbar','fband'].forEach(function(id){ var e=document.getElementById(id); if(e) e.classList.remove('off'); }); });
   function go(){ if(!b.isConnected||b.classList.contains('gone')||(window.YRD_GO&&!fg)) return;
@@ -488,7 +490,7 @@ let introDone=false, introSeq=false, introReady=false, introCb=null;
 const H0 = (()=>{ try{ return location.hash.length>1 ? decodeURIComponent(location.hash.slice(1)) : ''; }catch(e){ return ''; } })();   /* Pruefbericht 31.10.: #%E0 (abgeschnittener Link) warf URIError und hielt das ganze Modul an */
 const START_ROW = /^r\d+(\.\d+)?$/.test(H0) ? +H0.slice(1) : 0;   /* aus 2D auch mit Bruchteil der Reihe (r3.420) */
 const deep = (/^r\d+(\.\d+)?$/.test(H0) || H0==='start' || H0==='galerie') ? '' : H0;
-const fromGrid = !!H0;
+const fromGrid = !!H0 || !!window.YRD_SEEN;   /* Ruben 22.12.: ohne Hello, wenn man schon auf der Website war */
 function endIntro(){ if(introDone) return; if(introBox.querySelector('.ld3') && performance.now()<2000){ setTimeout(endIntro,2000-performance.now()); return; }   /* Handy: Wuerfel dreht mindestens 2 s */
   introDone=true; introBox.classList.add('gone'); setTimeout(()=>introBox.remove(),900); introCb && introCb(); }
 function tryEnd(){ if(introSeq && introReady) endIntro(); }
